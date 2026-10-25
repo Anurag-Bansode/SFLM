@@ -27,3 +27,12 @@ CREATE TABLE IF NOT EXISTS findings (
     root_cause  TEXT,
     assignee    TEXT
 );
+
+CREATE TABLE IF NOT EXISTS evidence (
+    id          INTEGER PRIMARY KEY,
+    finding_id  INTEGER NOT NULL REFERENCES findings(id),
+    filename    TEXT NOT NULL,
+    sha256      TEXT NOT NULL,
+    uploaded_by TEXT NOT NULL,
+    uploaded_at TEXT NOT NULL
+);
