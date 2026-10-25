@@ -10,6 +10,7 @@ class SeverityTest(unittest.TestCase):
     def test_band_edges(self):
         self.assertEqual(severity(9.0),"Critical")
         self.assertEqual(severity(8.9),"High")
+        self.assertEqual(severity(6.0),"Medium")
         self.assertEqual(severity(4.0),"Medium")
         self.assertEqual(severity(3.9),"Low")
 
