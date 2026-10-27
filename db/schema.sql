@@ -36,3 +36,19 @@ CREATE TABLE IF NOT EXISTS evidence (
     uploaded_by TEXT NOT NULL,
     uploaded_at TEXT NOT NULL
 );
+
+
+CREATE TABLE IF NOT EXISTS rescan (
+    id         INTEGER PRIMARY KEY,
+    finding_id INTEGER NOT NULL REFERENCES findings(id),
+    tester     TEXT NOT NULL,
+    passed     INTEGER NOT NULL CHECK (passed IN (0, 1)),
+    reference  TEXT NOT NULL,
+    tested_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS closure (
+    finding_id  INTEGER PRIMARY KEY REFERENCES findings(id),
+    approver    TEXT NOT NULL,
+    approved_at TEXT NOT NULL
+);
