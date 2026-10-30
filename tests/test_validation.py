@@ -10,7 +10,7 @@ from src.validation import close,rescan
 class ValidationTest(unittest.TestCase):
     def setUp(self):
         self.db = connect()
-        asset = add_asset(self.db, "portal", "asha", Severity.HIGH)
+        asset = add_asset(self.db, "portal", "abcd", Severity.HIGH)
         self.fid = register(self.db, asset, "SQL injection", "VAPT", "Login form")
         triage(self.db, self.fid, 9.8)
         assign(self.db, self.fid, "dev", "String concatenation")

@@ -2,6 +2,7 @@ from datetime import datetime,timezone
 
 from src.enums import Status
 from src.findings import get
+from src.audit import record
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -23,6 +24,7 @@ def rescan(db,finding_id,tester,passed:bool, reference) -> None:
             (finding_id, tester, passed, reference, _now()))
         db.execute("UPDATE findings SET status = ? WHERE id = ?",
                    (new_status, finding_id))
+        record(db,finding_id,tester,f"rescan {reference} passed = {passed}")
 
 def close(db,finding_id,approver) -> None:
     finding = get(db,finding_id)
@@ -38,4 +40,5 @@ def close(db,finding_id,approver) -> None:
                    (finding_id, approver, _now()))
         db.execute("UPDATE findings SET status = ? WHERE id = ?",
                    (Status.CLOSED, finding_id))
+        record(db,finding_id,approver,"closed")
         

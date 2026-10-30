@@ -52,3 +52,19 @@ CREATE TABLE IF NOT EXISTS closure (
     approver    TEXT NOT NULL,
     approved_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY,
+    finding_id INTEGER NOT NULL REFERENCES findings(id),
+    actor      TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    at         TEXT NOT NULL,
+    prev_hash  TEXT NOT NULL UNIQUE,
+    hash       TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;

@@ -3,8 +3,9 @@ from datetime import datetime, timezone
 
 from src.enums import Status
 from src.findings import get
+from src.audit import record
 
-def assign(db,finding_id, assignee,root_cause) -> None:
+def assign(db,finding_id, assignee,root_cause,actor="system") -> None:
     if get(db,finding_id)["status"] != Status.TRIAGED:
         raise ValueError("only TRIAGED findings can be assigned")
     if not (assignee.strip() and root_cause.strip()):
@@ -12,6 +13,7 @@ def assign(db,finding_id, assignee,root_cause) -> None:
     with db:
         db.execute("UPDATE findings SET assignee = ?, root_cause = ?, status = ? WHERE id = ?",
             (assignee, root_cause, Status.IN_REMEDIATION, finding_id))
+        record(db,finding_id,actor,f"asigneed to {assignee}")
 
 def submit_evidence(db,finding_id, user, filename, content:bytes) -> str:
     finding= get(db,finding_id)
@@ -30,5 +32,6 @@ def submit_evidence(db,finding_id, user, filename, content:bytes) -> str:
             (finding_id, filename, digest, user, datetime.now(timezone.utc).isoformat()))
         db.execute("UPDATE findings SET status = ? WHERE id = ?",
                    (Status.PENDING_RESCAN, finding_id))
+        record(db,finding_id,user,f"evidence {digest}")
 
     return digest

@@ -19,7 +19,7 @@ class SchemaTest(unittest.TestCase):
 
     def test_criticality_must_exist(self):
         with self.assertRaises(sqlite3.IntegrityError):
-            self.db.execute("INSERT INTO asset (name, owner, criticality) VALUES ('api', 'asha', '99')")
+            self.db.execute("INSERT INTO asset (name, owner, criticality) VALUES ('api', 'abcd', '99')")
 
 if __name__ == "__main__":
     unittest.main()
