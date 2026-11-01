@@ -68,3 +68,15 @@ BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+
+CREATE TABLE IF NOT EXISTS approval (
+    id          INTEGER PRIMARY KEY,
+    finding_id  INTEGER NOT NULL REFERENCES findings(id),
+    kind        TEXT NOT NULL CHECK (kind IN ('risk', 'exception')),
+    requester   TEXT NOT NULL,
+    approver    TEXT NOT NULL CHECK (approver <> requester),
+    reason      TEXT NOT NULL,
+    control     TEXT NOT NULL,
+    expires     TEXT NOT NULL,
+    approved_at TEXT NOT NULL
+);
