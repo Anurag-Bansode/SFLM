@@ -1,0 +1,48 @@
+import sys
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
+from src.api import route
+from src.db import connect
+from src.enums import Status
+
+
+class ApiTest(unittest.TestCase):
+    def setUp(self):
+        self.db = connect()
+        self.call("gov", "Governance", "/assets",
+                  name="portal", owner="abcd", criticality="HIGH")
+        self.call("qa", "Tester", "/findings", asset_id=1, title="SQLi",
+                  source="VAPT", description="Login")
+        self.call("gov", "Governance", "/findings/1/triage", cvss=9.8)
+        self.call("abcd", "Owner", "/findings/1/assign", assignee="dev", root_cause="SQL")
+
+    def tearDown(self):
+        self.db.close()
+
+    def call(self, user, role, path, **body):
+        return route(self.db, user, role, "POST", path, body)
+
+    def test_wrong_role_rejected(self):
+        with self.assertRaises(PermissionError):
+            self.call("aud", "Auditor", "/findings/1/close")
+
+    def test_other_owner_sees_nothing(self):
+        self.assertEqual(route(self.db, "ravi", "Owner", "GET", "/findings", {}), [])
+
+    def test_critical_risk_needs_two_approvals(self):
+        end = (date.today() + timedelta(days=30)).isoformat()
+        self.call("abcd", "Owner", "/findings/1/risk-request",
+                  reason="Legacy", control="WAF", expires=end)
+        first = self.call("com", "Committee", "/requests/1/approve")
+        self.assertEqual(first["status"], "awaiting second approval")
+        second = self.call("cis", "CISO", "/requests/1/approve")
+        self.assertEqual(second["status"], "approved")
+        row = self.db.execute("SELECT status FROM findings").fetchone()
+        self.assertEqual(row["status"], Status.RISK_ACCEPTED)
+
+
+if __name__ == "__main__":
+    unittest.main()

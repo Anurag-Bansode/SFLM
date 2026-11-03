@@ -80,3 +80,15 @@ CREATE TABLE IF NOT EXISTS approval (
     expires     TEXT NOT NULL,
     approved_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS approval_request (
+    id         INTEGER PRIMARY KEY,
+    finding_id INTEGER NOT NULL REFERENCES findings(id),
+    kind       TEXT NOT NULL CHECK (kind IN ('risk', 'exception')),
+    requester  TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    control    TEXT NOT NULL,
+    expires    TEXT NOT NULL,
+    signer     TEXT,
+    ciso       TEXT
+);
