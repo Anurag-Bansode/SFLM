@@ -6,12 +6,15 @@ import remediation
 import risk
 import validation
 from enums import Severity
-
+import reports
 
 def _allow(condition):
     if not condition:
         raise PermissionError("not permitted")
 
+def executive_report(db, user, body):
+    _allow(user.role in ("Governance", "CISO", "Auditor"))
+    return reports.executive_summary(db)
 
 def _require_owner(db, user, finding_id):
     finding = findings.get(db, finding_id)
