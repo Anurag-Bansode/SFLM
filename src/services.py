@@ -8,6 +8,7 @@ import validation
 from enums import Severity
 import reports
 import evidence_pack
+from audit import record
 
 def _allow(condition):
     if not condition:
@@ -89,11 +90,19 @@ def close_finding(db, user, finding_id, body):
 
 def _create_request(db, user, finding_id, kind, body):
     _require_owner(db, user, finding_id)
+    reason, control = body["reason"].strip(), body["control"].strip()
+    expires = date.fromisoformat(body["expires"])
+    max_days = 365 if kind == "risk" else 90
+    if not (reason and control):
+        raise ValueError("reason and control are required")
+    if not 0 < (expires - date.today()).days <= max_days:
+        raise ValueError(f"expiry must be within {max_days} days")
     with db:
         cur = db.execute(
             "INSERT INTO approval_request (finding_id, kind, requester, reason, "
             "control, expires) VALUES (?, ?, ?, ?, ?, ?)",
-            (finding_id, kind, user.name, body["reason"], body["control"], body["expires"]))
+            (finding_id, kind, user.name, reason, control, expires.isoformat()))
+        record(db, finding_id, user.name, f"{kind} requested")
     return {"request_id": cur.lastrowid}
 
 
@@ -122,6 +131,9 @@ def approve_request(db, user, request_id, body):
     q[slot] = user.name
     db.execute(f"UPDATE approval_request SET {slot} = ? WHERE id = ?",
                (user.name, request_id))
+    # must come before the early return below
+    record(db, q["finding_id"], user.name, f"request {request_id} signed as {user.role}")
+
     if not q["signer"] or (q["kind"] == "risk" and critical and not q["ciso"]):
         db.commit()
         return {"status": "awaiting second approval"}

@@ -43,6 +43,19 @@ class ApiTest(unittest.TestCase):
         row = self.db.execute("SELECT status FROM findings").fetchone()
         self.assertEqual(row["status"], Status.RISK_ACCEPTED)
 
+    def test_bad_expiry_rejected(self):
+        with self.assertRaises(ValueError):
+            self.call("abcd", "Owner", "/findings/1/risk-request",
+                      reason="r", control="c", expires="next month")
+
+    def test_first_signature_is_logged(self):
+        end = (date.today() + timedelta(days=30)).isoformat()
+        self.call("abcd", "Owner", "/findings/1/risk-request",
+                  reason="r", control="c", expires=end)
+        self.call("com", "Committee", "/requests/1/approve")
+        last = self.db.execute(
+            "SELECT action FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertIn("signed", last["action"])
 
 if __name__ == "__main__":
     unittest.main()
