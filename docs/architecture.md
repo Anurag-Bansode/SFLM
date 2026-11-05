@@ -28,6 +28,7 @@ stateDiagram-v2
 
 ## Data model
 ```mermaid
+
 erDiagram
   asset ||--o{ finding : has
   finding ||--o{ evidence : has
@@ -36,4 +37,5 @@ erDiagram
   finding ||--o{ approval_request : has
   finding ||--o{ approval : has
   finding ||--o{ audit_log : has
+
 ```

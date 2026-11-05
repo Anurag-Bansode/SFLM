@@ -22,6 +22,7 @@ ROUTES = [
     ("POST", r"/findings/(\d+)/exception-request", services.request_exception),
     ("POST", r"/requests/(\d+)/approve", services.approve_request),
     ("GET", r"/reports/executive", services.executive_report),
+    ("GET", r"/findings/(\d+)/evidence-pack", services.export_evidence),
 ]
 
 

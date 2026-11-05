@@ -7,6 +7,7 @@ import risk
 import validation
 from enums import Severity
 import reports
+import evidence_pack
 
 def _allow(condition):
     if not condition:
@@ -15,6 +16,10 @@ def _allow(condition):
 def executive_report(db, user, body):
     _allow(user.role in ("Governance", "CISO", "Auditor"))
     return reports.executive_summary(db)
+
+def export_evidence(db, user, finding_id, body):
+    _allow(user.role in ("Governance", "Auditor"))
+    return evidence_pack.build(db, finding_id)
 
 def _require_owner(db, user, finding_id):
     finding = findings.get(db, finding_id)
