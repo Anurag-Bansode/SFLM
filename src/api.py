@@ -1,75 +1,135 @@
-import json
+import logging
 import os
-import re
 import sqlite3
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
-import services
-from auth import StaticTokenAuth, User
-from db import connect
-from risk import expire_acceptances
+import jwt
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-ROUTES = [
-    ("POST", r"/assets", services.create_asset),
-    ("POST", r"/findings", services.create_finding),
-    ("GET", r"/findings", services.list_findings),
-    ("POST", r"/findings/(\d+)/triage", services.triage_finding),
-    ("POST", r"/findings/(\d+)/assign", services.assign_finding),
-    ("POST", r"/findings/(\d+)/evidence", services.upload_evidence),
-    ("POST", r"/findings/(\d+)/rescan", services.rescan_finding),
-    ("POST", r"/findings/(\d+)/close", services.close_finding),
-    ("POST", r"/findings/(\d+)/risk-request", services.request_risk),
-    ("POST", r"/findings/(\d+)/exception-request", services.request_exception),
-    ("POST", r"/requests/(\d+)/approve", services.approve_request),
-    ("GET", r"/reports/executive", services.executive_report),
-    ("GET", r"/findings/(\d+)/evidence-pack", services.export_evidence),
-]
+import src.schemas as s
+import src.services as services
+from src.auth import Authenticator, JwtAuth, User
+from src.db import connect
+from src.risk import expire_acceptances
+
+log = logging.getLogger("sflm")
+bearer = HTTPBearer(auto_error=False)
+ERRORS = {PermissionError: 403, LookupError: 404, ValueError: 409, sqlite3.IntegrityError: 409}
+HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
+           "Strict-Transport-Security": "max-age=31536000"}
 
 
-def route(db, name, role, method, path, body):
-    expire_acceptances(db)
-    for verb, pattern, handler in ROUTES:
-        match = re.fullmatch(pattern, path)
-        if match and verb == method:
-            return handler(db, User(name, role), *map(int, match.groups()), body)
-    raise LookupError("unknown route")
+def create_app(auth: Authenticator, db_path: str, hosts: list[str], docs=False) -> FastAPI:
+    connect(db_path).close()  # create tables once, at startup
+    app = FastAPI(title="Security Findings API", docs_url="/docs" if docs else None,
+                  redoc_url=None, openapi_url="/openapi.json" if docs else None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
+    @app.middleware("http")
+    async def protect(request: Request, call_next):
+        length = request.headers.get("content-length", "")
+        if request.method == "POST" and not (length.isdigit() and int(length) <= 8_000_000):
+            return JSONResponse({"error": "length missing or too large"}, 413)
+        response = await call_next(request)
+        response.headers.update(HEADERS)
+        return response
 
-def serve():
-    auth = StaticTokenAuth(json.loads(os.environ["SFLM_TOKENS"]))
-    db = connect("sflm.db")
+    def fail(request: Request, error: Exception):
+        code = next(c for kind, c in ERRORS.items() if isinstance(error, kind))
+        log.warning("%s %s -> %s", request.method, request.url.path, code)
+        message = "conflict" if isinstance(error, sqlite3.Error) else str(error)
+        return JSONResponse({"error": message}, code)
 
-    class Handler(BaseHTTPRequestHandler):
-        def handle_request(self):
-            who = auth.authenticate(self.headers.get("Authorization", ""))
-            try:
-                if not who:
-                    code, out = 401, {"error": "unauthenticated"}
-                else:
-                    length = int(self.headers.get("Content-Length") or 0)
-                    if not 0 <= length <= 10_000_000:
-                        raise TypeError("body too large")
-                    body = json.loads(self.rfile.read(length) or b"{}")
-                    code, out = 200, route(db, *who, self.command, self.path, body)
-            except (KeyError, TypeError, AttributeError, json.JSONDecodeError,
-                    sqlite3.IntegrityError):
-                code, out = 400, {"error": "invalid request"}
-            except LookupError as e:
-                code, out = 404, {"error": str(e)}
-            except PermissionError as e:
-                code, out = 403, {"error": str(e)}
-            except ValueError as e:
-                code, out = 409, {"error": str(e)}
+    for kind in ERRORS:
+        app.add_exception_handler(kind, fail)
+
+    def current_user(cred: HTTPAuthorizationCredentials | None = Depends(bearer)) -> User:
+        user = auth.authenticate(cred.credentials) if cred else None
+        if not user:
+            log.warning("authentication failed")
+            raise HTTPException(401, "unauthenticated", {"WWW-Authenticate": "Bearer"})
+        return user
+
+    def database(user: User = Depends(current_user)):
+        db = connect(db_path)
+        try:
+            db.execute("BEGIN IMMEDIATE")  # one writer at a time: no check-then-write races
+            expire_acceptances(db)         # commits
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+        finally:
             db.rollback()
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(out).encode())
+            db.close()
 
-        do_GET = do_POST = handle_request
+    U, D = Depends(current_user), Depends(database)
 
-    HTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+    @app.post("/assets")
+    def create_asset(body: s.AssetIn, user=U, db=D):
+        return services.create_asset(db, user, body.model_dump())
+
+    @app.post("/findings")
+    def create_finding(body: s.FindingIn, user=U, db=D):
+        return services.create_finding(db, user, body.model_dump())
+
+    @app.get("/findings")
+    def list_findings(user=U, db=D):
+        return services.list_findings(db, user, {})
+
+    @app.post("/findings/{item}/triage")
+    def triage(item: int, body: s.TriageIn, user=U, db=D):
+        return services.triage_finding(db, user, item, body.model_dump())
+
+    @app.post("/findings/{item}/assign")
+    def assign(item: int, body: s.AssignIn, user=U, db=D):
+        return services.assign_finding(db, user, item, body.model_dump())
+
+    @app.post("/findings/{item}/evidence")
+    def evidence(item: int, body: s.EvidenceIn, user=U, db=D):
+        return services.upload_evidence(db, user, item, body.model_dump())
+
+    @app.post("/findings/{item}/rescan")
+    def rescan(item: int, body: s.RescanIn, user=U, db=D):
+        return services.rescan_finding(db, user, item, body.model_dump())
+
+    @app.post("/findings/{item}/close")
+    def close(item: int, user=U, db=D):
+        return services.close_finding(db, user, item, {})
+
+    @app.post("/findings/{item}/risk-request")
+    def risk_request(item: int, body: s.ApprovalIn, user=U, db=D):
+        return services.request_risk(db, user, item, body.model_dump(mode="json"))
+
+    @app.post("/findings/{item}/exception-request")
+    def exception_request(item: int, body: s.ApprovalIn, user=U, db=D):
+        return services.request_exception(db, user, item, body.model_dump(mode="json"))
+
+    @app.post("/requests/{item}/approve")
+    def approve(item: int, user=U, db=D):
+        return services.approve_request(db, user, item, {})
+
+    @app.get("/reports/executive")
+    def executive(user=U, db=D):
+        return services.executive_report(db, user, {})
+
+    @app.get("/findings/{item}/evidence-pack")
+    def evidence_pack(item: int, user=U, db=D):
+        return services.export_evidence(db, user, item, {})
+
+    return app
 
 
-if __name__ == "__main__":
-    serve()
+def build() -> FastAPI:
+    env = os.environ
+    if url := env.get("SFLM_JWKS_URL"):
+        client = jwt.PyJWKClient(url)
+        key_for = lambda token: client.get_signing_key_from_jwt(token).key
+    else:
+        pem = Path(env["SFLM_PUBLIC_KEY_FILE"]).read_text()
+        key_for = lambda token: pem
+    auth = JwtAuth(key_for, env["SFLM_ISSUER"], env["SFLM_AUDIENCE"])
+    return create_app(auth, env.get("SFLM_DB", "sflm.db"),
+                      env.get("SFLM_HOSTS", "127.0.0.1,localhost").split(","),
+                      docs=env.get("SFLM_DOCS") == "1")

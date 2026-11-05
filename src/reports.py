@@ -1,8 +1,8 @@
 from datetime import date
 from html import escape
 
-from enums import Severity, Status
-from risk import effective_due
+from src.enums import Severity, Status
+from src.risk import effective_due
 
 DONE = (Status.CLOSED, Status.RISK_ACCEPTED)
 SERIOUS = (Severity.HIGH, Severity.CRITICAL)

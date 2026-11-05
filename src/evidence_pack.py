@@ -1,5 +1,5 @@
-import audit
-import findings
+import src.audit as audit
+import src.findings as findings
 
 TABLES = ("evidence", "rescan", "closure", "approval", "audit_log")
 

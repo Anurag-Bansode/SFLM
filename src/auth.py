@@ -1,5 +1,9 @@
 from typing import NamedTuple, Protocol
 
+import jwt
+
+ROLES = {"Governance", "Tester", "Owner", "Developer", "Auditor", "Committee", "CISO"}
+
 
 class User(NamedTuple):
     name: str
@@ -7,14 +11,22 @@ class User(NamedTuple):
 
 
 class Authenticator(Protocol):
-    def authenticate(self, header: str) -> User | None: ...
+    def authenticate(self, token: str) -> User | None: ...
 
 
-class StaticTokenAuth:
+class JwtAuth:
+    def __init__(self, key_for, issuer: str, audience: str):
+        self._key_for, self._issuer, self._audience = key_for, issuer, audience
 
-    def __init__(self, tokens: dict):
-        self._tokens = tokens
-
-    def authenticate(self, header: str) -> User | None:
-        entry = self._tokens.get(header.removeprefix("Bearer "))
-        return User(*entry) if entry else None
+    def authenticate(self, token: str) -> User | None:
+        try:
+            claims = jwt.decode(
+                token, self._key_for(token), algorithms=["RS256"],
+                issuer=self._issuer, audience=self._audience,
+                options={"require": ["exp", "iss", "aud", "sub"]})
+        except jwt.PyJWTError:
+            return None
+        role = claims.get("role")
+        if not isinstance(role, str) or role not in ROLES:
+            return None
+        return User(claims["sub"], role)

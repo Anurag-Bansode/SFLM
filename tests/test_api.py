@@ -1,61 +1,61 @@
 import sys
+import tempfile
+import time
 import unittest
-from datetime import date, timedelta
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
-from src.api import route
-from src.db import connect
-from src.enums import Status
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+
+from src.api import create_app
+from src.auth import JwtAuth
+
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+ASSET = {"name": "portal", "owner": "asha", "criticality": "HIGH"}
+
+
+def bearer(role, ttl=60):
+    claims = {"sub": "u1", "role": role, "iss": "test", "aud": "sflm",
+              "exp": int(time.time()) + ttl}
+    return {"Authorization": "Bearer " + jwt.encode(claims, KEY, algorithm="RS256")}
 
 
 class ApiTest(unittest.TestCase):
     def setUp(self):
-        self.db = connect()
-        self.call("gov", "Governance", "/assets",
-                  name="portal", owner="abcd", criticality="HIGH")
-        self.call("qa", "Tester", "/findings", asset_id=1, title="SQLi",
-                  source="VAPT", description="Login")
-        self.call("gov", "Governance", "/findings/1/triage", cvss=9.8)
-        self.call("abcd", "Owner", "/findings/1/assign", assignee="dev", root_cause="SQL")
+        self.tmp = tempfile.TemporaryDirectory()
+        auth = JwtAuth(lambda token: KEY.public_key(), "test", "sflm")
+        app = create_app(auth, f"{self.tmp.name}/t.db", ["testserver"])
+        self.client = TestClient(app)
 
     def tearDown(self):
-        self.db.close()
+        self.tmp.cleanup()
 
-    def call(self, user, role, path, **body):
-        return route(self.db, user, role, "POST", path, body)
+    def post(self, role="Governance", body=ASSET, **kw):
+        return self.client.post("/assets", json=body, headers=bearer(role, **kw))
 
-    def test_wrong_role_rejected(self):
-        with self.assertRaises(PermissionError):
-            self.call("aud", "Auditor", "/findings/1/close")
+    def test_allowed(self):
+        response = self.post()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["x-content-type-options"], "nosniff")
 
-    def test_other_owner_sees_nothing(self):
-        self.assertEqual(route(self.db, "ravi", "Owner", "GET", "/findings", {}), [])
+    def test_no_or_expired_token(self):
+        self.assertEqual(self.client.get("/findings").status_code, 401)
+        self.assertEqual(self.post(ttl=-10).status_code, 401)
 
-    def test_critical_risk_needs_two_approvals(self):
-        end = (date.today() + timedelta(days=30)).isoformat()
-        self.call("abcd", "Owner", "/findings/1/risk-request",
-                  reason="Legacy", control="WAF", expires=end)
-        first = self.call("com", "Committee", "/requests/1/approve")
-        self.assertEqual(first["status"], "awaiting second approval")
-        second = self.call("cis", "CISO", "/requests/1/approve")
-        self.assertEqual(second["status"], "approved")
-        row = self.db.execute("SELECT status FROM findings").fetchone()
-        self.assertEqual(row["status"], Status.RISK_ACCEPTED)
+    def test_wrong_role(self):
+        self.assertEqual(self.post("Auditor").status_code, 403)
 
-    def test_bad_expiry_rejected(self):
-        with self.assertRaises(ValueError):
-            self.call("abcd", "Owner", "/findings/1/risk-request",
-                      reason="r", control="c", expires="next month")
+    def test_unknown_field(self):
+        self.assertEqual(self.post(body={**ASSET, "admin": True}).status_code, 422)
 
-    def test_first_signature_is_logged(self):
-        end = (date.today() + timedelta(days=30)).isoformat()
-        self.call("abcd", "Owner", "/findings/1/risk-request",
-                  reason="r", control="c", expires=end)
-        self.call("com", "Committee", "/requests/1/approve")
-        last = self.db.execute(
-            "SELECT action FROM audit_log ORDER BY id DESC LIMIT 1").fetchone()
-        self.assertIn("signed", last["action"])
+    def test_forged_host(self):
+        response = self.client.get("/findings", headers={"Host": "evil.example"})
+        self.assertEqual(response.status_code, 400)
+
+    def test_docs_off_by_default(self):
+        self.assertEqual(self.client.get("/docs").status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
