@@ -14,6 +14,9 @@ import src.services as services
 from src.auth import Authenticator, JwtAuth, User
 from src.db import connect
 from src.risk import expire_acceptances
+from urllib.parse import quote
+from fastapi import Response
+from src.storage import LocalStore
 
 log = logging.getLogger("sflm")
 bearer = HTTPBearer(auto_error=False)
@@ -22,7 +25,8 @@ HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store",
            "Strict-Transport-Security": "max-age=31536000"}
 
 
-def create_app(auth: Authenticator, db_path: str, hosts: list[str], docs=False) -> FastAPI:
+def create_app(auth: Authenticator, db_path: str, hosts: list[str], docs=False,store=None) -> FastAPI:
+    store = store or LocalStore(Path(db_path).parent / "evidence_files")
     connect(db_path).close()  # create tables once, at startup
     app = FastAPI(title="Security Findings API", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
@@ -69,6 +73,12 @@ def create_app(auth: Authenticator, db_path: str, hosts: list[str], docs=False) 
     @app.post("/assets")
     def create_asset(body: s.AssetIn, user=U, db=D):
         return services.create_asset(db, user, body.model_dump())
+
+    @app.get("/findings/{item}/evidence/{evidence_id}")
+    def download(item: int, evidence_id: int, user=U, db=D):
+        name, content = services.download_evidence(db, user, item, evidence_id, store)
+        return Response(content, media_type="application/octet-stream", headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
     @app.post("/findings")
     def create_finding(body: s.FindingIn, user=U, db=D):

@@ -9,6 +9,7 @@ from src.enums import Severity
 import src.reports as reports
 import src.evidence_pack as evidence_pack
 from src.audit import record
+from src.storage import check_type
 
 def _allow(condition):
     if not condition:
@@ -67,11 +68,24 @@ def assign_finding(db, user, finding_id, body):
     return _status(db, finding_id)
 
 
-def upload_evidence(db, user, finding_id, body):
+def upload_evidence(db, user, finding_id, body, store):
     _allow(user.role == "Developer")
     content = base64.b64decode(body["content"], validate=True)
-    remediation.submit_evidence(db, finding_id, user.name, body["filename"], content)
+    check_type(body["filename"], content)
+    remediation.submit_evidence(db, finding_id, user.name, body["filename"], content, store)
     return _status(db, finding_id)
+
+
+def download_evidence(db, user, finding_id, evidence_id, store):
+    _allow(user.role in ("Governance", "Auditor", "Tester"))
+    row = db.execute("SELECT filename, sha256 FROM evidence WHERE id = ? AND finding_id = ?",
+                     (evidence_id, finding_id)).fetchone()
+    if row is None:
+        raise LookupError("evidence not found")
+    content = store.load(row["sha256"])
+    with db:
+        record(db, finding_id, user.name, f"evidence {evidence_id} downloaded")
+    return row["filename"], content
 
 
 def rescan_finding(db, user, finding_id, body):

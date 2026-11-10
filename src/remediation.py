@@ -15,7 +15,7 @@ def assign(db,finding_id, assignee,root_cause,actor="system") -> None:
             (assignee, root_cause, Status.IN_REMEDIATION, finding_id))
         record(db,finding_id,actor,f"asigneed to {assignee}")
 
-def submit_evidence(db,finding_id, user, filename, content:bytes) -> str:
+def submit_evidence(db,finding_id, user, filename, content:bytes,store=None) -> str:
     finding= get(db,finding_id)
     if finding["status"] != Status.IN_REMEDIATION:
         raise ValueError("finding not in remediation")
@@ -23,6 +23,8 @@ def submit_evidence(db,finding_id, user, filename, content:bytes) -> str:
         raise PermissionError("only the assignee can submit evidence")
     if not content:
         raise ValueError("evidence file is empty")
+    if store:
+        store.save(content)
 
     digest = hashlib.sha256(content).hexdigest()
     with db:

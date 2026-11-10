@@ -20,6 +20,8 @@ python src/seed.py      # writes dashboard.html
 ## Documentation
 - [Requirements](docs/equirements.md)
 - [Architecture and data model](docs/architecture.md)
+- [Framework mapping](docs/compliance.md)
+- [Findings, registers and auditor checklist](docs/findings-and-registers.md)
 
 ## Limitations
 A learning and portfolio project, not production software. It has demo authentication,
