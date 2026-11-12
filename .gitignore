@@ -4,3 +4,4 @@ __pycache__
 *.pem
 .dev
 evidence_files/
+samples/
