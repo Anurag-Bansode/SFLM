@@ -92,3 +92,8 @@ CREATE TABLE IF NOT EXISTS approval_request (
     signer     TEXT,
     ciso       TEXT
 );
+
+CREATE TABLE IF NOT EXISTS scan_ref (
+    finding_id  INTEGER PRIMARY KEY REFERENCES findings(id),
+    fingerprint TEXT NOT NULL
+);

@@ -48,3 +48,6 @@ class ApprovalIn(Input):
     reason: str = text(2000)
     control: str = text(2000)
     expires: date
+
+class ZapReport(BaseModel):
+    site: list[dict]

@@ -74,6 +74,10 @@ def create_app(auth: Authenticator, db_path: str, hosts: list[str], docs=False,s
     def create_asset(body: s.AssetIn, user=U, db=D):
         return services.create_asset(db, user, body.model_dump())
 
+    @app.post("/assets/{item}/imports/zap")
+    def import_zap(item: int, body: s.ZapReport, user=U, db=D):
+        return services.import_zap(db, user, item, body.model_dump())
+
     @app.get("/findings/{item}/evidence/{evidence_id}")
     def download(item: int, evidence_id: int, user=U, db=D):
         name, content = services.download_evidence(db, user, item, evidence_id, store)

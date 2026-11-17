@@ -10,6 +10,8 @@ import src.reports as reports
 import src.evidence_pack as evidence_pack
 from src.audit import record
 from src.storage import check_type
+from src.zap_import import import_report
+
 
 def _allow(condition):
     if not condition:
@@ -87,6 +89,11 @@ def download_evidence(db, user, finding_id, evidence_id, store):
         record(db, finding_id, user.name, f"evidence {evidence_id} downloaded")
     return row["filename"], content
 
+def import_zap(db, user, asset_id, body):
+    _allow(user.role in ("Governance", "Tester"))
+    if not db.execute("SELECT 1 FROM asset WHERE id = ?", (asset_id,)).fetchone():
+        raise LookupError("asset not found")
+    return import_report(db, asset_id, body, user.name)
 
 def rescan_finding(db, user, finding_id, body):
     _allow(user.role == "Tester")
