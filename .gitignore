@@ -4,4 +4,9 @@ __pycache__
 *.pem
 .dev
 evidence_files/
+samples/postman/local.postman_environment.json
+postman/local.postman_environment.json
+logs/
+burp/
 samples/
+scripts/

@@ -1,0 +1,337 @@
+{
+  "info": {
+    "name": "Security findings lifecycle",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000"
+    }
+  ],
+  "item": [
+    {
+      "name": "No token is rejected",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/findings",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('No token is rejected', () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create asset",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/assets",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{gov}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\": \"postman-{{$timestamp}}\", \"owner\": \"asha\", \"criticality\": \"HIGH\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Create asset', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('assetId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Register finding",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tester}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"asset_id\": {{assetId}}, \"title\": \"SQL injection\", \"source\": \"Postman\", \"description\": \"Demo\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Register finding', () => pm.response.to.have.status(200));",
+              "pm.collectionVariables.set('findingId', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Triage",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings/{{findingId}}/triage",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{gov}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"cvss\": 9.8}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Triage', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Developer cannot close",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings/{{findingId}}/close",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{developer}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Developer cannot close', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Owner assigns",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings/{{findingId}}/assign",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{owner}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"assignee\": \"dev\", \"root_cause\": \"Concatenated SQL\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Owner assigns', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Upload evidence",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings/{{findingId}}/evidence",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{developer}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"filename\": \"fix.txt\", \"content\": \"UGFyYW1ldGVyaXNlZCBxdWVyeQ==\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Upload evidence', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Developer cannot rescan",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings/{{findingId}}/rescan",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{developer}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"passed\": true, \"reference\": \"RS-001\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Developer cannot rescan', () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tester rescans",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings/{{findingId}}/rescan",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tester}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"passed\": true, \"reference\": \"RS-001\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Tester rescans', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Governance closes",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/findings/{{findingId}}/close",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{gov}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Governance closes', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Audit chain is valid",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/findings/{{findingId}}/evidence-pack",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{gov}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('Audit chain is valid', () => pm.response.to.have.status(200));",
+              "pm.test('chain valid', () => pm.expect(pm.response.json().chain_valid).to.eql(true));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

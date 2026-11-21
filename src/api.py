@@ -17,6 +17,7 @@ from src.risk import expire_acceptances
 from urllib.parse import quote
 from fastapi import Response
 from src.storage import LocalStore
+import src.security_log
 
 log = logging.getLogger("sflm")
 bearer = HTTPBearer(auto_error=False)
@@ -36,8 +37,12 @@ def create_app(auth: Authenticator, db_path: str, hosts: list[str], docs=False,s
     async def protect(request: Request, call_next):
         length = request.headers.get("content-length", "")
         if request.method == "POST" and not (length.isdigit() and int(length) <= 8_000_000):
-            return JSONResponse({"error": "length missing or too large"}, 413)
-        response = await call_next(request)
+            response = JSONResponse({"error": "length missing or too large"}, 413)
+        else:
+            response = await call_next(request)
+        src.security_log.write(response.status_code, request.method, request.url.path,
+                           request.client.host if request.client else "unknown",
+                           getattr(request.state, "user", None))
         response.headers.update(HEADERS)
         return response
 
@@ -50,11 +55,12 @@ def create_app(auth: Authenticator, db_path: str, hosts: list[str], docs=False,s
     for kind in ERRORS:
         app.add_exception_handler(kind, fail)
 
-    def current_user(cred: HTTPAuthorizationCredentials | None = Depends(bearer)) -> User:
+    def current_user(request:Request, cred: HTTPAuthorizationCredentials | None = Depends(bearer)) -> User:
         user = auth.authenticate(cred.credentials) if cred else None
         if not user:
             log.warning("authentication failed")
             raise HTTPException(401, "unauthenticated", {"WWW-Authenticate": "Bearer"})
+        request.state.user = user
         return user
 
     def database(user: User = Depends(current_user)):
